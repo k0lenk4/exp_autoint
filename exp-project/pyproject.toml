@@ -1,0 +1,12 @@
+[project]
+name = "exp-project"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = "==3.12.*"
+dependencies = [
+    "autointent @ git+ssh://git@github.com/DeepPavlov/AutoIntent.git@ed82eae",
+    "matplotlib>=3.10.5",
+    "wandb",
+    "torch>=2.6,<2.7",
+]
