@@ -1,4 +1,4 @@
-from datasets import load_dataset, concatenate_datasets
+from datasets import load_dataset, concatenate_datasets, Dataset
 from sklearn.manifold import TSNE
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.linear_model import LogisticRegressionCV
@@ -19,10 +19,10 @@ import wandb
 def load_split_ds(name, val_size):
     ds = load_dataset(name, "default")
     train_ds, test_ds = ds["train"], ds["test"]
-    train_data, val_data = train_test_split(train_ds, test_size=val_size, random_state=42, stratify=train_dataset['label'])
+    train_data, val_data = train_test_split(train_ds.to_pandas(), test_size=val_size, random_state=42, stratify=train_ds.to_pandas()['label'])
     train_dataset = Dataset.from_dict(train_data)
     val_dataset = Dataset.from_dict(val_data)
-    return train_dataset, val_dataset, test_dataset
+    return train_dataset, val_dataset, test_ds
 
 def acc(base_model, train_dataset, test_dataset, s):
     embeddings_train = base_model.encode(train_dataset['utterance'])
@@ -68,7 +68,7 @@ def objective_wrapper(device, train_dataset, val_dataset):
         )
         batch_size = trial.suggest_categorical('batch_size', [8, 32, 64, 128])
         learning_rate = trial.suggest_float('learning_rate', 2e-5, 2e-3, log=True)
-        warmup_ratio = trial.suggest_float('warmup_ratio', 0.0, 0.5)
+        warmup_ratio = trial.suggest_float('warmup_ratio', 0.0, 0.4)
         margin = trial.suggest_float('margin', 0.0, 1.0)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -121,7 +121,7 @@ def objective_wrapper(device, train_dataset, val_dataset):
     return objective
 
 
-def best_model(device, train_dataset, val_dataset, test_dataset, params):
+def best_model(device, train_dataset, val_dataset, test_dataset, best_params):
     model = SentenceTransformer("intfloat/multilingual-e5-small", device=device)
     with tempfile.TemporaryDirectory() as tmp_dir:
         args = SentenceTransformerTrainingArguments(
@@ -160,7 +160,7 @@ def best_model(device, train_dataset, val_dataset, test_dataset, params):
 
 def main():
     device = torch.device("cuda")
-    train_dataset, val_dataset, test_dataset = load_ds("DeepPavlov/minds14")
+    train_dataset, val_dataset, test_dataset = load_split_ds("DeepPavlov/minds14", 0.2)
     base_model = SentenceTransformer("intfloat/multilingual-e5-small", device=device)
     knn_acc, logreg_acc = acc(base_model, concatenate_datasets([train_dataset, val_dataset]), test_dataset, "before")
 
@@ -168,7 +168,7 @@ def main():
 
     objective_func = objective_wrapper(device, train_dataset, val_dataset)
     study = optuna.create_study(direction='minimize')
-    study.optimize(objective_func, n_trials=100)
+    study.optimize(objective_func, n_trials=3)
     print(study.best_trial.value, study.best_trial.params)
     best_model(device, train_dataset, val_dataset, test_dataset, study.best_trial.params)
     wandb.finish()
