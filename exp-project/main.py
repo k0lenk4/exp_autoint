@@ -66,21 +66,13 @@ def objective_wrapper(device, train_dataset, val_dataset):
         learning_rate = trial.suggest_float('learning_rate', 2e-5, 2e-3, log=True)
         warmup_ratio = trial.suggest_float('warmup_ratio', 0.0, 0.5)
         margin = trial.suggest_float('margin', 0.0, 1.0)
-        trial_params = {
-            "trial_number": trial.number,
-            "batch_size": batch_size,
-            "learning_rate": learning_rate,
-            "warmup_ratio": warmup_ratio,
-            "margin": margin
-        }
-        wandb.log(trial_params)
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             args = SentenceTransformerTrainingArguments(
                 save_strategy="epoch",
                 save_total_limit=1,
                 output_dir=tmp_dir,
-                num_train_epochs=3,
+                num_train_epochs=5,
                 per_device_train_batch_size=batch_size,
                 per_device_eval_batch_size=batch_size,
                 learning_rate=learning_rate,
@@ -92,6 +84,7 @@ def objective_wrapper(device, train_dataset, val_dataset):
                 load_best_model_at_end=True,
                 eval_strategy="epoch",
                 greater_is_better=False,
+                logging_strategy="epoch",
                 report_to="wandb",
             )
         callbacks: list[TrainerCallback] = [
@@ -112,8 +105,14 @@ def objective_wrapper(device, train_dataset, val_dataset):
 
         train_results = trainer.train()
         eval_results = trainer.evaluate()
-        print(train_results, eval_results)
-
+        trial_params = {
+            "trial_number": trial.number,
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
+            "warmup_ratio": warmup_ratio,
+            "margin": margin
+        }
+        wandb.log(trial_params)
         return eval_results['eval_loss']
     return objective
 
@@ -122,23 +121,15 @@ def main():
     train_dataset, test_dataset = load_ds("DeepPavlov/minds14")
     base_model = SentenceTransformer("intfloat/multilingual-e5-small", device=device)
     knn_acc, logreg_acc = acc(base_model, train_dataset, test_dataset)
-    wandb.log({
-        "initial_knn_accuracy": knn_acc,
-        "initial_logreg_accuracy": logreg_acc
-    })
+
     tsne(base_model, concatenate_datasets([train_dataset, test_dataset]))
-    # wandb_callback = wandb.WeightsAndBiasesCallback(
-    #     metric_name="eval_loss",
-    #     wandb_kwargs={"project": "exp-autoint"}
-    # )
+
     objective_func = objective_wrapper(device, train_dataset, test_dataset)
-    study = optuna.create_study(direction='maximize')
+    study = optuna.create_study(direction='minimize')
     study.optimize(objective_func, n_trials=100)
-    wandb.log({
-        "best_trial_value": study.best_trial.value,
-        "best_params": study.best_trial.params
-    })
+    print(study.best_trial.value, study.best_trial.params)
     wandb.finish()
+
 
 
 if __name__ == "__main__":
